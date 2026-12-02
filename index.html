@@ -45,6 +45,12 @@ header.top{text-align:center;margin:10px 0 26px}
 header.top h1{font-family:var(--font-title);font-weight:var(--title-w);font-size:clamp(30px,6vw,42px);margin:0;letter-spacing:-.02em}
 header.top p{color:var(--muted);margin:6px 0 0;font-size:14px}
 .decks{display:grid;gap:12px}
+.crumb{display:flex;align-items:center;gap:10px;margin:0 0 4px}
+.crumb button{border:0;background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--ink);font:inherit;font-size:13px;font-weight:700;
+  padding:8px 13px;border-radius:11px;cursor:pointer}
+.crumb h2{margin:0;font-family:var(--font-title);font-weight:var(--title-w);font-size:21px;flex:1;min-width:0}
+.deck .sub{display:block;color:var(--muted);font-size:11.5px;margin-top:2px;font-weight:700;letter-spacing:.02em}
+.deck.all{background:color-mix(in srgb,var(--accent) 10%,var(--card,#fff))}
 .deck{display:flex;align-items:center;gap:14px;width:100%;text-align:left;padding:16px 18px;border-radius:18px;
   background:color-mix(in srgb, var(--sheet) 82%, transparent);backdrop-filter:blur(16px) saturate(1.3);-webkit-backdrop-filter:blur(16px) saturate(1.3);
   border:1px solid color-mix(in srgb,var(--rule) 70%,transparent);box-shadow:0 10px 30px rgba(40,20,10,.10);transition:transform .15s}
@@ -624,6 +630,8 @@ function normalize(raw){
   if(!decks) return null;
   decks = decks.filter(d => d && Array.isArray(d.cards) && d.cards.length).map(d => ({
     name: String(d.name || 'Sans nom'),
+    matiere: d.matiere ? String(d.matiere) : '',
+    dossier: d.dossier ? String(d.dossier) : '',
     cards: d.cards.filter(c => c && c.q && c.a).map(c => ({
       q: String(c.q), a: String(c.a), qh: c.qh, ah: c.ah, tex: c.tex,
       kind: (c.kind === 'def' || c.kind === 'form') ? c.kind : 'date',
@@ -659,42 +667,84 @@ function mastery(cards){
   cards.forEach(c => { const e = prog[cardKey(c)]; if(e){ seen += e.ok + e.ko; ok += e.ok; } });
   return seen ? Math.round(ok / seen * 100) : null;
 }
+let SEL = null;   /* matière ouverte, null = liste des matières */
+function matieres(){
+  const m = new Map();
+  (DATA ? DATA.decks : []).forEach((d, i) => {
+    const k = d.matiere || 'Autres';
+    if(!m.has(k)) m.set(k, { name:k, idx:[], cards:[] });
+    const g = m.get(k); g.idx.push(i); g.cards.push(...d.cards);
+  });
+  return [...m.values()];
+}
+function ringHTML(cards){
+  const pct = mastery(cards), c = 2 * Math.PI * 19;
+  if(pct === null) return '';
+  return '<div class="ring"><svg viewBox="0 0 44 44"><circle class="bg" cx="22" cy="22" r="19"></circle>' +
+    '<circle class="fg" cx="22" cy="22" r="19" stroke-dasharray="' + c.toFixed(1) + '" stroke-dashoffset="' +
+    (c * (1 - pct / 100)).toFixed(1) + '"></circle></svg>' + pct + '%</div>';
+}
+function deckBtn(attr, titre, detail, cards, sub, cls){
+  return '<button class="deck' + (cls ? ' ' + cls : '') + '" ' + attr + '>' + ringHTML(cards) +
+    '<span class="nm"><b>' + esc(titre) + '</b>' + (sub ? '<span class="sub">' + esc(sub) + '</span>' : '') +
+    '<span>' + esc(detail) + '</span></span><span class="go">→</span></button>';
+}
 function render(){
   const decks = DATA ? DATA.decks : [];
   const total = decks.reduce((t, d) => t + d.cards.length, 0);
-  $('#sub').textContent = total ? total + ' cartes · ' + decks.length + ' matière' + (decks.length > 1 ? 's' : '') : 'Aucune carte pour l\'instant';
+  const groupe = decks.some(d => d.matiere);
+  const mats = matieres();
+  $('#sub').textContent = total
+    ? total + ' carte' + (total>1?'s':'') + ' · ' + (groupe ? mats.length + ' matière' + (mats.length > 1 ? 's' : '') + ' · ' + decks.length + ' note' + (decks.length > 1 ? 's' : '')
+                                     : decks.length + ' matière' + (decks.length > 1 ? 's' : ''))
+    : 'Aucune carte pour l\'instant';
   $('#foot').innerHTML = DATA && DATA.exporte
     ? 'Cartes exportées de Carnet le ' + DATA.exporte + '.'
     : 'Exporte tes cartes depuis Carnet, puis dépose <b>cartes.json</b> dans le dossier <b>data</b> du site.';
   const box = $('#decks');
   if(!decks.length){
+    SEL = null;
     box.innerHTML = '<div class="empty"><b>Rien à réviser pour l\'instant.</b><br>Dans Carnet, clique sur la flèche en bas de la barre de gauche pour créer <b>cartes.json</b>, puis dépose-le dans le dossier <b>data</b> du site — ou importe-le ici depuis ton téléphone.</div>';
     return;
   }
-  box.innerHTML = decks.map((d, i) => {
-    const pct = mastery(d.cards), c = 2 * Math.PI * 19;
-    const ring = pct === null ? '' :
-      '<div class="ring"><svg viewBox="0 0 44 44"><circle class="bg" cx="22" cy="22" r="19"></circle>' +
-      '<circle class="fg" cx="22" cy="22" r="19" stroke-dasharray="' + c.toFixed(1) + '" stroke-dashoffset="' + (c * (1 - pct / 100)).toFixed(1) + '"></circle></svg>' + pct + '%</div>';
-    return '<button class="deck" data-deck="' + i + '">' + ring +
-      '<span class="nm"><b>' + esc(d.name) + '</b><span>' + d.cards.length + ' cartes · ' + esc(stats(d.cards)) + '</span></span>' +
-      '<span class="go">→</span></button>';
-  }).join('');
+  /* ancien fichier : une seule liste, comme avant */
+  if(!groupe){
+    box.innerHTML = decks.map((d, i) => deckBtn('data-deck="' + i + '"', d.name, d.cards.length + ' carte' + (d.cards.length>1?'s':'') + ' · ' + stats(d.cards), d.cards)).join('');
+    return;
+  }
+  if(SEL === null){
+    box.innerHTML = mats.map(g => deckBtn('data-mat="' + esc(g.name) + '"', g.name,
+      g.cards.length + ' carte' + (g.cards.length>1?'s':'') + ' · ' + g.idx.length + ' note' + (g.idx.length > 1 ? 's' : ''), g.cards)).join('');
+    return;
+  }
+  const g = mats.find(x => x.name === SEL);
+  if(!g){ SEL = null; return render(); }
+  box.innerHTML = '<div class="crumb"><button data-back>← Matières</button><h2>' + esc(g.name) + '</h2></div>'
+    + deckBtn('data-all="' + esc(g.name) + '"', 'Toute la matière', g.cards.length + ' carte' + (g.cards.length>1?'s':'') + ' · ' + stats(g.cards), g.cards, '', 'all')
+    + g.idx.map(i => { const d = DATA.decks[i];
+        return deckBtn('data-deck="' + i + '"', d.name, d.cards.length + ' carte' + (d.cards.length>1?'s':'') + ' · ' + stats(d.cards), d.cards, d.dossier); }).join('');
 }
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
 
 /* ---- Révision ---- */
-function open(i){
-  const deck = DATA.decks[i];
-  const cards = deck.cards.slice().sort((a, b) => ((prog[cardKey(b)] || {}).ko || 0) - ((prog[cardKey(a)] || {}).ko || 0));
+function open(i){ const d = DATA.decks[i]; openCards(d.cards, d.name); }
+function openCards(liste, titre){
+  const cards = liste.slice().sort((a, b) => ((prog[cardKey(b)] || {}).ko || 0) - ((prog[cardKey(a)] || {}).ko || 0));
   const el = $('#study'); el.hidden = false; $('#home').hidden = true;
   studyEngine(el, cards, {
-    title: deck.name,
+    title: titre,
     onClose(){ el.hidden = true; el.innerHTML = ''; $('#home').hidden = false; store.set(LS.prog, prog); render(); },
     onResult(c, ok){ const k = cardKey(c); const e = prog[k] || (prog[k] = { ok:0, ko:0 }); ok ? e.ok++ : e.ko++; store.set(LS.prog, prog); }
   });
 }
-$('#decks').addEventListener('click', e => { const b = e.target.closest('[data-deck]'); if(b) open(+b.dataset.deck); });
+$('#decks').addEventListener('click', e => {
+  const b = e.target.closest('[data-deck],[data-mat],[data-all],[data-back]');
+  if(!b) return;
+  if(b.hasAttribute('data-back')){ SEL = null; return render(); }
+  if(b.hasAttribute('data-mat')){ SEL = b.getAttribute('data-mat'); window.scrollTo(0, 0); return render(); }
+  if(b.hasAttribute('data-all')){ const g = matieres().find(x => x.name === b.getAttribute('data-all')); if(g) openCards(g.cards, g.name); return; }
+  open(+b.dataset.deck);
+});
 
 /* ---- Import depuis le téléphone ---- */
 $('#btn-import').onclick = () => $('#file').click();
